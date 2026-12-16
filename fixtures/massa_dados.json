@@ -1,0 +1,7 @@
+[
+  { "categoryId": 1, "price": 299.90, "stock": 15 },
+  { "categoryId": 1, "price": 1499.00, "stock": 8 },
+  { "categoryId": 2, "price": 89.50, "stock": 30 },
+  { "categoryId": 2, "price": 450.00, "stock": 12 },
+  { "categoryId": 3, "price": 129.90, "stock": 25 }
+]

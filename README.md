@@ -1,75 +1,131 @@
-# E-commerce Performance Lab API
+# Projeto de Testes de Performance com k6 — E-commerce Performance Lab API
 
-API REST local para aulas de testes de performance com k6 e JMeter. A aplicação usa Node.js, Express e armazenamento exclusivamente em memória; não depende de banco de dados nem de serviços externos. Os dados iniciais são criados novamente a cada inicialização.
+Projeto de testes de performance utilizando **k6** sobre a API **E-commerce Performance Lab API** (`http://localhost:3000`), contemplando os 13 conceitos obrigatórios do desafio e a varredura de violações de SLO para o bônus.
 
-## Requisitos e instalação
+---
 
-- Node.js 18 ou superior e npm.
+## Pré-requisitos e Execução
 
-Na pasta do projeto:
+1. **Instalar dependências e subir a API localmente** (Node.js 18+):
+   ```bash
+   npm install
+   npm start
+   ```
+   A API ficará disponível em `http://localhost:3000` (Swagger em `http://localhost:3000/api-docs`).
 
-```bash
-npm install
-npm start
+2. **Executar a suíte principal de testes (`tests/ecommerce.test.js`) e gerar o Web Dashboard HTML (`dashboard.html`)**:
+
+   * **PowerShell (Windows):**
+     ```powershell
+     $env:K6_WEB_DASHBOARD="true"; $env:K6_WEB_DASHBOARD_EXPORT="dashboard.html"; k6 run -e BASE_URL=http://localhost:3000 tests/ecommerce.test.js
+     ```
+
+3. **Executar a varredura de SLO do Bônus (`tests/varredura-slo.test-v2.js`) e gerar o Web Dashboard HTML (`dashboard-slo.html`)**:
+
+   * **PowerShell (Windows):**
+     ```powershell
+     $env:K6_WEB_DASHBOARD="true"; $env:K6_WEB_DASHBOARD_EXPORT="dashboard-slo.html"; k6 run -e BASE_URL=http://localhost:3000 tests/varredura-slo.test-v2.js
+     ```
+
+---
+
+## Estrutura do Projeto
+
+```text
+ecommerce_performance_lab_api/
+├── fixtures/
+│   └── massa_dados.json              # Massa de dados externa para SharedArray
+├── helpers/
+│   ├── metrics.js                    # Métricas customizadas (Trend, Counter, Rate, Gauge)
+│   └── requests/
+│       ├── auth.js                   # Módulo de autenticação (POST /auth/login)
+│       └── products.js               # Módulo de cadastro e listagem de produtos
+├── src/                              # Código-fonte da API E-commerce Performance Lab
+├── tests/
+│   ├── api.test.js                   # Teste original da API
+│   ├── ecommerce.test.js             # Script principal com cenários fechado e aberto
+│   ├── varredura-slo.test.js         # Varredura inicial de endpoints para análise de SLO
+│   └── varredura-slo.test-v2.js      # Varredura ajustada com criação de estoque no setup()
+├── dashboard.html                    # Relatório Web Dashboard da suíte principal
+├── dashboard-slo.html                # Relatório Web Dashboard da varredura de SLO
+├── package.json
+└── README.md                         # Documentação dos conceitos aplicados e evidências
 ```
 
-O serviço inicia em `http://localhost:3000`. Para desenvolvimento com reinício automático: `npm run dev`.
+---
 
-## Usuário de demonstração e autenticação
+## Mapeamento dos Conceitos Obrigatórios no Código
 
-Credenciais: `admin@ecommerce.local` / `123456`.
+1. **Ramp-up e Ramp-down (`stages`)**
+   * **Onde:** `tests/ecommerce.test.js`, dentro de `options.scenarios.modelo_fechado_cadastro.stages` (linhas 20–24).
+   * **Como:** Sobe de `0` para `5` VUs em `10s` (ramp-up), sustenta `5` VUs por `15s` e reduz para `0` VUs em `5s` (ramp-down).
 
-```bash
-curl -X POST http://localhost:3000/auth/login -H "Content-Type: application/json" -d '{"email":"admin@ecommerce.local","password":"123456"}'
-```
+2. **Think Time (`sleep`)**
+   * **Onde:** `tests/ecommerce.test.js`, na função `fluxoCadastro` (linha 54).
+   * **Como:** Aplica `sleep(1)` após o cadastro de produto para simular o tempo de pausa do usuário no modelo fechado.
 
-A resposta inclui `token` e `user`. Envie o token nas rotas protegidas usando `Authorization: Bearer <token>`. Também é possível criar uma conta com `POST /auth/register`.
+3. **Checks**
+   * **Onde:**
+     * `helpers/requests/auth.js`, função `realizarLogin` (linhas 11–14): valida status `200` e presença de `token`.
+     * `helpers/requests/products.js`, função `cadastrarProduto` (linhas 32–34): valida status `201`.
+     * `helpers/requests/products.js`, função `listarProdutos` (linhas 46–48): valida status `200`.
 
-## Endpoints
+4. **Thresholds**
+   * **Onde:** `tests/ecommerce.test.js`, em `options.thresholds` (linhas 39–43).
+   * **Como:** Define critérios de aprovação: taxa de falha `http_req_failed` menor que `1%` (`rate<0.01`), `p(95)` de `http_req_duration` menor que `400ms` e taxa de sucesso de `checks` maior que `99%` (`rate>0.99`).
 
-| Método | Rota | Acesso |
-|---|---|---|
-| GET | `/status` | Público |
-| POST | `/auth/register` | Público |
-| POST | `/auth/login` | Público |
-| GET | `/auth/me` | JWT |
-| GET, POST | `/categories` | POST exige JWT |
-| GET | `/categories/:id` | Público |
-| GET, POST | `/products` | POST exige JWT |
-| GET, PATCH, DELETE | `/products/:id` | PATCH/DELETE exigem JWT |
-| GET | `/products/:id/stock` | Público |
-| GET | `/search/products` | Público |
-| GET, DELETE | `/cart` | JWT |
-| POST | `/cart/items` | JWT |
-| PATCH, DELETE | `/cart/items/:productId` | JWT |
-| GET, POST | `/orders` | JWT |
-| GET | `/orders/:id` | JWT |
-| PATCH | `/orders/:id/status` | JWT |
-| GET, PATCH | `/users/me` | JWT |
+5. **Geração dinâmica de dados únicos para cadastros**
+   * **Onde:** `helpers/requests/products.js`, na função `cadastrarProduto` (linhas 11–13).
+   * **Como:** Combina `exec.vu.idInTest`, `exec.vu.iterationInInstance` e `Date.now()` para gerar nomes únicos (`Produto_Perf_${sufixoUnico}`) em cada requisição de cadastro.
 
-As listas de produtos aceitam `category`, `minPrice`, `maxPrice`, `search`, `page` e `limit`. A busca aceita `q`, `category`, `minPrice`, `maxPrice`, `page` e `limit`. `GET /orders` aceita filtro `status`.
+6. **Reaproveitamento de dados de outra request**
+   * **Onde:**
+     * `helpers/requests/auth.js`, função `realizarLogin` (linha 16): extrai e retorna `res.json('token')`.
+     * `tests/ecommerce.test.js`, funções `setup` (linhas 46–49) e `fluxoCadastro` (linhas 51–55): repassa `data.token` para `cadastrarProduto`.
+     * `helpers/requests/products.js`, função `cadastrarProduto` (linha 22): envia `Authorization: Bearer ${token}` no cabeçalho.
 
-## Exemplos
+7. **Variáveis de ambiente (`__ENV`)**
+   * **Onde:** `tests/ecommerce.test.js` (linhas 6–8).
+   * **Como:** Lê `__ENV.BASE_URL`, `__ENV.EMAIL` e `__ENV.PASSWORD` com valores padrão de fallback (`http://localhost:3000`, `admin@ecommerce.local`, `123456`).
 
-```bash
-curl 'http://localhost:3000/products?category=Computers&minPrice=500&maxPrice=5000&page=1&limit=10'
-curl 'http://localhost:3000/search/products?q=notebook&category=Computers&minPrice=1000&maxPrice=5000'
-curl http://localhost:3000/status
-curl http://localhost:3000/cart -H 'Authorization: Bearer SEU_TOKEN'
-curl -X POST http://localhost:3000/cart/items -H 'Authorization: Bearer SEU_TOKEN' -H 'Content-Type: application/json' -d '{"productId":10,"quantity":2}'
-curl -X POST http://localhost:3000/orders -H 'Authorization: Bearer SEU_TOKEN'
-```
+8. **Leitura de massa de dados externa via `SharedArray` (Data Driven Test)**
+   * **Onde:** `fixtures/massa_dados.json` e `tests/ecommerce.test.js` (linhas 10–12 e 52).
+   * **Como:** Carrega `fixtures/massa_dados.json` usando `new SharedArray('produtos', ...)` com `open(...)` e seleciona um item aleatório por iteração em `fluxoCadastro`.
 
-Exemplo de resposta paginada: `{"items":[{"id":1,"name":"Notebook Pro 15 1","categoryId":1,"price":49.9,"stock":20,"createdAt":"..."}],"page":1,"limit":10,"total":100,"totalPages":10}`. Um pedido contém `id`, `userId`, `items`, `total`, `status` e `createdAt`.
+9. **Uso da função `setup`**
+   * **Onde:** `tests/ecommerce.test.js`, função `setup()` (linhas 46–49).
+   * **Como:** Executa `realizarLogin` uma única vez antes dos VUs iniciarem e disponibiliza `{ token }` para o parâmetro `data` da função `fluxoCadastro`.
 
-## Swagger / OpenAPI
+10. **Criação de métricas customizadas**
+    * **Onde:** `helpers/metrics.js` (linhas 1–6) e `helpers/requests/products.js` (linhas 28–30 e 43).
+    * **Como:** Define `Trend` (`create_product_duration`), `Counter` (`create_product_requests`), `Rate` (`create_product_failed`) e `Gauge` (`products_list_last_body_length`) e registra os valores a partir das respostas das requisições.
 
-Abra [http://localhost:3000/api-docs](http://localhost:3000/api-docs). A especificação JSON fica em `/api-docs/openapi.json`. No Swagger UI, use **Authorize** e informe o JWT para explorar rotas protegidas.
+11. **Aplicação de carga com modelo fechado**
+    * **Onde:** `tests/ecommerce.test.js`, cenário `modelo_fechado_cadastro` (linhas 16–26).
+    * **Como:** Utiliza o executor `ramping-vus`, controlando a carga pela quantidade de usuários virtuais (VUs).
 
-## Testes automatizados
+12. **Aplicação de carga com modelo aberto**
+    * **Onde:** `tests/ecommerce.test.js`, cenário `modelo_aberto_leitura` (linhas 28–37).
+    * **Como:** Utiliza o executor `constant-arrival-rate` com taxa fixa de `10` requisições por segundo (`rate: 10`, `timeUnit: '1s'`), sem `sleep` na função `fluxoLeitura`.
 
-```bash
-npm test
-```
+13. **Modularização de testes**
+    * **Onde:** Separação em `helpers/metrics.js`, `helpers/requests/auth.js`, `helpers/requests/products.js`, `fixtures/massa_dados.json` e `tests/ecommerce.test.js`.
+    * **Como:** Isola requisições HTTP, métricas customizadas e massa de dados em módulos reutilizáveis importados pelo script principal.
 
-Os testes usam Jest e Supertest e executam localmente sem serviços externos.
+---
+
+## Bônus — Identificação de Endpoints Fora do SLO
+
+O script `tests/varredura-slo.test-v2.js` monitora individualmente 13 endpoints da API utilizando métricas `Trend` (`slo_dur_<endpoint>`, threshold `avg<=400`) e `Rate` (`slo_err_<endpoint>`, threshold `rate<=0.01`), com `ramping-vus` de até 5 VUs por 30 segundos.
+
+Para garantir que as falhas fossem exclusivamente da aplicação e não causadas por massa insuficiente, o `setup()` realiza o login e cadastra previamente um produto dedicado com **10.000 unidades em estoque** via `POST /products`, eliminando falsos erros `409 Estoque insuficiente` em `POST /cart/items` (que passou em 100% dos checks) e `400 Carrinho vazio` em `POST /orders`.
+
+Na execução consolidada (`96` iterações completas e `1.249` checks), **3 endpoints** violaram o SLO esperado:
+
+| Endpoint | Métrica | SLO Esperado | Resultado Obtido | Diagnóstico |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET /products` | `slo_dur_get_products` | `avg <= 400ms` | **`409.64ms`** | Latência média acima do limite (100% status `200`). |
+| `GET /orders` | `slo_err_get_orders` | `rate <= 1%` | **`22.91%`** (`✓ 74 / ✗ 22`) | Taxa de erros elevada sob carga de 5 VUs. |
+| `POST /orders` | `slo_err_post_orders` | `rate <= 1%` | **`91.66%`** (`✓ 8 / ✗ 88`) | Falhas internas da API (incluindo HTTP `503`), mesmo com `POST /cart/items` aprovado em 100%. |
+
+As evidências detalhadas, trechos de requisições e métricas completas encontram-se no relatório de evidências do bônus e no arquivo `dashboard-slo.html`.
